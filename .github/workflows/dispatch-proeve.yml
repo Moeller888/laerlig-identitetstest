@@ -1,0 +1,37 @@
+name: dispatch-proeve
+run-name: "proeve ${{ github.event.client_payload.function }} @ ${{ github.event.client_payload.sha }} manifest ${{ github.event.client_payload.manifest }}"
+on:
+  repository_dispatch:
+    types: [deploy-proeve]
+permissions:
+  contents: read
+concurrency:
+  group: dispatch-proeve
+  cancel-in-progress: false
+jobs:
+  proeve:
+    runs-on: ubuntu-latest
+    environment: prodtest
+    steps:
+      - name: Kontroller anmodningen (stopper ved afvigelse)
+        env:
+          F: ${{ github.event.client_payload.function }}
+          S: ${{ github.event.client_payload.sha }}
+          M: ${{ github.event.client_payload.manifest }}
+          FORSOEG: ${{ github.run_attempt }}
+          WSHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          case "$F" in get-next-question|process-event) ;; *) echo "AFVIST: funktion"; exit 1;; esac
+          [[ "$S" =~ ^[0-9a-f]{40}$ ]] || { echo "AFVIST: sha"; exit 1; }
+          [[ "$M" =~ ^[0-9a-f]{64}$ ]] || { echo "AFVIST: manifest"; exit 1; }
+          [ "$FORSOEG" = "1" ] || { echo "AFVIST: genkoersel (forsoeg $FORSOEG)"; exit 1; }
+          HEAD=$(gh api "repos/$REPO/commits/main" --jq .sha)
+          [ "$HEAD" = "$WSHA" ] || { echo "AFVIST: foraeldet koersel (main er flyttet)"; exit 1; }
+          echo "OK: anmodningen er gyldig"
+      - name: Syntetisk deploy (kun efter kontrollen)
+        env:
+          TEST_SECRET: ${{ secrets.TEST_SECRET }}
+        run: echo "secret findes (laengde ${#TEST_SECRET}); intet deployes"
